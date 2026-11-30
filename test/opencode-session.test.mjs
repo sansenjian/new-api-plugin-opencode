@@ -4,10 +4,17 @@ import { meta, signRequest } from "../plugin.js";
 
 const session = (headers, config) => signRequest({config}, {headers}).headers["x-opencode-session"];
 
-test("declares the provider routes over the Zen Go pool", () => {
+test("declares the provider routes over the Go gateway", () => {
   assert.equal(meta.key, "sansenjian_opencode");
-  assert.equal(meta.baseUrl, "https://opencode.ai/zen/go");
-  assert.deepEqual(meta.relay.map((route) => route.incoming_path), ["/v1/chat/completions", "/v1/models"]);
+  assert.equal(meta.version, "1.1.0");
+  assert.equal(meta.baseUrl, "https://opencode.ai/inference/go");
+  assert.deepEqual(
+    meta.relay.map((route) => [route.incoming_path, route.upstream_path]),
+    [
+      ["/v1/chat/completions", "/openai/v1/chat/completions"],
+      ["/v1/models", "/v1/models"],
+    ],
+  );
 });
 
 test("falls back to the configured session id", () => {

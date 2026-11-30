@@ -1,12 +1,24 @@
 ---
 changelogVersion: 1
-plugin: "opencode"
-version: "1.0.0"
+plugin: "sansenjian_opencode"
+version: "1.1.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.1.0]
+
+### Changed
+
+- Target the current OpenCode gateways: default Base URL `https://opencode.ai/inference/go`, chat completions at upstream path `/openai/v1/chat/completions`.
+- Rename the display name to OpenCode Go and correct the docs: the pay-as-you-go gateway is `https://opencode.ai/inference`, and its free models return HTTP 403 outside the OpenCode client.
+- Use `deepseek-v4.1-flash` from the Go pool in the example.
+
+### Fixed
+
+- The changelog `plugin` identifier now matches the plugin key `sansenjian_opencode`, as marketplace validation requires.
 
 ## [1.0.0]
 

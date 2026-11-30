@@ -1,10 +1,22 @@
 ---
 changelogVersion: 1
-plugin: "opencode"
-version: "1.0.0"
+plugin: "sansenjian_opencode"
+version: "1.1.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.1.0]
+
+### Changed
+
+- 对接当前的 OpenCode 网关：默认 Base URL 改为 `https://opencode.ai/inference/go`，聊天补全上游路径改为 `/openai/v1/chat/completions`。
+- 显示名改为 OpenCode Go，并修正文档：按量付费网关是 `https://opencode.ai/inference`，其免费模型在 OpenCode 客户端之外返回 HTTP 403。
+- 示例改用 Go 池的 `deepseek-v4.1-flash`。
+
+### Fixed
+
+- CHANGELOG 的 `plugin` 标识改为与插件 key `sansenjian_opencode` 一致，满足市场校验。
 
 ## [1.0.0]
 
