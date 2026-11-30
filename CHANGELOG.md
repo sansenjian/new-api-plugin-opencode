@@ -1,12 +1,26 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "0.2.0"
+version: "0.2.2"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [0.2.2]
+
+### Added
+
+- A `User-Agent` channel setting. The plugin sends it only when the request carries no User-Agent of its own; a client's own agent header keeps winning. OpenCode asks clients to identify themselves with their own agent identity rather than a generic SDK or library name, and monitors traffic for abuse.
+- A key shape check when a channel is saved: an empty key, a key containing whitespace or a key shorter than 16 characters is rejected with a localized message before any request is made.
+- Balance failure messages now redact `oc_sk_...` keys and `Bearer` tokens and show a 160-character body snippet, and a meter that reports `status: "rate-limited"` is labeled as rate limited.
+
+### Changed
+
+- `x-opencode-session` is now sent only on the chat, Responses and Messages paths. The model list and the balance request are read-only, and Go does not expect a session there.
+- Session ids are derived with the host `utils.sha256` when the build provides it, keeping the previous 32-bit rolling hash only as a fallback. Derived ids for the same conversation therefore change once on upgrade, so a conversation's prompt cache starts cold; routing affinity is unaffected.
+- Usage percentages from `GET /v1/usage` are clamped to 0–100 and rounded, so an out-of-range upstream value can no longer render a broken balance window.
 
 ## [0.2.0]
 

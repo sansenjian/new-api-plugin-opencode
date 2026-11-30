@@ -1,10 +1,24 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "0.2.0"
+version: "0.2.2"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [0.2.2]
+
+### Added
+
+- 新增 `User-Agent` 渠道设置。插件仅在请求本身未带 User-Agent 时发送；客户端自己的 agent 头始终优先。OpenCode 建议客户端用自己的 agent 标识而不是通用 SDK 或库名，并会监控滥用流量。
+- 渠道保存时检查密钥形状：空密钥、含空白字符或短于 16 个字符的密钥会在发出任何请求之前被拒绝，并给出本地化提示。
+- 余额失败信息会抹掉 `oc_sk_...` 密钥和 `Bearer` 令牌，并附带 160 字符的响应片段；上报 `status: "rate-limited"` 的额度窗口会标注「已限流」。
+
+### Changed
+
+- `x-opencode-session` 现在只发送到聊天、Responses 和 Messages 路径。模型列表与余额请求是只读的，Go 在那里不期望会话头。
+- 构建提供宿主 `utils.sha256` 时用它派生会话 ID，原来的 32 位滚动哈希只作兜底。升级后同一对话派生的 ID 会改变一次，该对话的提示缓存因此冷启动；路由亲和性不受影响。
+- `GET /v1/usage` 返回的百分比会被钳制到 0–100 并取整，越界的上游数值不会再渲染出异常的余额窗口。
 
 ## [0.2.0]
 

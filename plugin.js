@@ -2,10 +2,17 @@
 // Go rejects requests without x-opencode-session; reuse the client's session
 // header when the channel passes headers through, derive one per conversation
 // otherwise, and fall back to the configured id for stateless requests.
+// OpenCode also asks clients to identify themselves with their own agent
+// user agent, so the plugin sends one when the request carries none.
 
 const SESSION_HEADERS = ["x-opencode-session", "session-id", "x-conversation-id"];
 const DEFAULT_SESSION_ID = "new-api-opencode";
 const DERIVED_SESSION_PREFIX = "new-api-opencode-";
+const DEFAULT_USER_AGENT = "new-api-opencode/0.2.2";
+
+// Only inference calls carry a conversation session. The model list and the
+// balance request are read-only, and Go does not expect a session there.
+const SESSION_PATH_SUFFIXES = ["/v1/chat/completions", "/v1/messages", "/v1/responses"];
 
 const USAGE_METERS = [
   ["rolling", {en: "5-hour", zh: "5 小时"}],
@@ -18,8 +25,9 @@ export const meta = {
   key: "sansenjian_opencode",
   name: {en: "OpenCode Go", zh: "OpenCode Go"},
   icon: "text",
-  version: "0.2.0",
+  version: "0.2.2",
   author: {name: "sansenjian", url: "https://github.com/sansenjian"},
+  website: "https://github.com/sansenjian/new-api-plugin-opencode",
   description: {
     en: "Chat completions, Responses and Messages through OpenCode Go, with its session header and usage meters.",
     zh: "通过 OpenCode Go 提供聊天补全、Responses 与 Messages，自动补上会话头，并把额度窗口显示为渠道余额。",
@@ -53,6 +61,16 @@ export const meta = {
         },
         default: true,
       },
+      userAgent: {
+        type: "string",
+        title: {en: "User-Agent", zh: "User-Agent"},
+        description: {
+          en: "Sent only when the request carries no User-Agent of its own. OpenCode asks clients to identify themselves with their own agent identity rather than a generic library name.",
+          zh: "仅在请求本身未带 User-Agent 时发送。OpenCode 建议客户端用自己的 agent 标识，而不是通用库名。",
+        },
+        default: DEFAULT_USER_AGENT,
+        maxLength: 128,
+      },
     },
   },
   keyHint: {
@@ -74,12 +92,42 @@ function forwardedSessionId(headers) {
   return null;
 }
 
+function hasHeader(headers, name) {
+  for (const key of Object.keys(headers || {})) {
+    if (key.toLowerCase() === name) return true;
+  }
+  return false;
+}
+
+function requestPath(url) {
+  return String(url || "")
+    .replace(/^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\/[^/?#]*/, "")
+    .split(/[?#]/)[0];
+}
+
+function isSessionPath(path) {
+  for (const suffix of SESSION_PATH_SUFFIXES) {
+    if (path.endsWith(suffix)) return true;
+  }
+  return false;
+}
+
 export function signRequest(ctx, request) {
-  const configured = ctx && ctx.config && typeof ctx.config.sessionId === "string" && ctx.config.sessionId !== ""
-    ? ctx.config.sessionId
-    : DEFAULT_SESSION_ID;
-  const sessionId = forwardedSessionId(request && request.headers) || configured;
-  return {headers: {"x-opencode-session": sessionId}};
+  const headers = {};
+  const requestHeaders = request && request.headers;
+  if (!hasHeader(requestHeaders, "user-agent")) {
+    const configured = ctx && ctx.config && typeof ctx.config.userAgent === "string" && ctx.config.userAgent.trim() !== ""
+      ? ctx.config.userAgent.trim()
+      : DEFAULT_USER_AGENT;
+    headers["User-Agent"] = configured;
+  }
+  if (isSessionPath(requestPath(request && request.url))) {
+    const configured = ctx && ctx.config && typeof ctx.config.sessionId === "string" && ctx.config.sessionId !== ""
+      ? ctx.config.sessionId
+      : DEFAULT_SESSION_ID;
+    headers["x-opencode-session"] = forwardedSessionId(requestHeaders) || configured;
+  }
+  return {headers};
 }
 
 function partsText(content) {
@@ -112,8 +160,10 @@ function requestSeed(body) {
   return firstUserText(body.input);
 }
 
-// A rolling 32-bit hash that stays exact in doubles: (hash * factor) stays
-// below 2^53, and >>> 0 folds it to 32 bits.
+// The host utils expose sha256 on every build this plugin targets; the rolling
+// 32-bit hash stays as a fallback so the id stays defined without it. Both stay
+// exact in doubles: (hash * factor) stays below 2^53, and >>> 0 folds it to
+// 32 bits.
 function hash32(text, seed, factor) {
   let hash = seed >>> 0;
   for (let index = 0; index < text.length; index++) {
@@ -126,10 +176,17 @@ function hex8(value) {
   return ("0000000" + value.toString(16)).slice(-8);
 }
 
+function sessionDigest(text) {
+  if (typeof utils !== "undefined" && utils && typeof utils.sha256 === "function") {
+    return String(utils.sha256(text)).slice(0, 16);
+  }
+  return hex8(hash32(text, 5381, 33)) + hex8(hash32(text, 2166136261, 131));
+}
+
 // The first user message is the part of a conversation that stays the same
 // from turn to turn, so it names the conversation.
 function conversationSessionId(text) {
-  return DERIVED_SESSION_PREFIX + hex8(hash32(text, 5381, 33)) + hex8(hash32(text, 2166136261, 131));
+  return DERIVED_SESSION_PREFIX + sessionDigest(text);
 }
 
 // prepareRequest runs before the channel's header overrides, so a client
@@ -151,6 +208,39 @@ export function buildBalanceRequest(ctx) {
   return {method: "GET", path: "/v1/usage", headers};
 }
 
+function redact(text) {
+  return String(text)
+    .replace(/oc_sk_[A-Za-z0-9_\-]+/g, "[REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9_\-\.]+/gi, "Bearer [REDACTED]");
+}
+
+function snippet(value) {
+  let text;
+  try {
+    text = typeof value === "string" ? value : JSON.stringify(value);
+  } catch (err) {
+    text = String(value);
+  }
+  if (!text) return "(empty body)";
+  text = redact(text);
+  return text.length > 160 ? text.slice(0, 160) + "…" : text;
+}
+
+function clampPercent(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  if (number <= 0) return 0;
+  if (number >= 100) return 100;
+  return Math.round(number);
+}
+
+function meterName(base, meter) {
+  if (String((meter && meter.status) || "") === "rate-limited") {
+    return {en: base.en + " (rate limited)", zh: base.zh + "（已限流）"};
+  }
+  return base;
+}
+
 export function parseBalance(ctx, response) {
   const status = response && response.status;
   if (status !== 200) {
@@ -161,25 +251,39 @@ export function parseBalance(ctx, response) {
   try {
     payload = JSON.parse(body);
   } catch (err) {
-    return {error: "usage response is not JSON"};
+    return {error: `usage response is not JSON (HTTP ${status}): ${snippet(body)}`};
   }
   const usage = payload && payload.usage;
   if (!usage || typeof usage !== "object") {
-    return {error: "usage response is missing usage"};
+    return {error: `usage response is missing usage (HTTP ${status}): ${snippet(payload)}`};
   }
   const windows = [];
-  for (const [key, name] of USAGE_METERS) {
+  for (const [key, base] of USAGE_METERS) {
     const meter = usage[key];
     if (!meter || typeof meter !== "object") continue;
-    const percent = Number(meter.percent);
-    if (!Number.isFinite(percent)) continue;
-    const window = {name, used: percent, limit: 100, unit: "%"};
+    const percent = clampPercent(meter.percent);
+    if (percent === null) continue;
+    const window = {name: meterName(base, meter), used: percent, limit: 100, unit: "%"};
     const resetAt = Date.parse(meter.resetsAt);
     if (Number.isFinite(resetAt)) window.resetAt = Math.floor(resetAt / 1000);
     windows.push(window);
   }
   if (windows.length === 0) {
-    return {error: "usage response has no meters"};
+    return {error: `usage response has no meters: ${snippet(payload)}`};
   }
   return {windows};
+}
+
+export function checkKey(ctx, key) {
+  const value = typeof key === "string" ? key.trim() : "";
+  if (value === "") {
+    return {error: {en: "API key is empty", zh: "API 密钥为空"}};
+  }
+  if (/\s/.test(value)) {
+    return {error: {en: "API key must not contain spaces or line breaks", zh: "API 密钥不能包含空格或换行"}};
+  }
+  if (value.length < 16) {
+    return {error: {en: "This does not look like an OpenCode API key (too short)", zh: "这不像 OpenCode API 密钥（太短）"}};
+  }
+  return undefined;
 }

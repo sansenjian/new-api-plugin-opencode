@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { meta, signRequest, prepareRequest, buildBalanceRequest, parseBalance } from "../plugin.js";
+import { meta, signRequest, prepareRequest, buildBalanceRequest, parseBalance, checkKey } from "../plugin.js";
 
-const session = (headers, config) => signRequest({config}, {headers}).headers["x-opencode-session"];
+globalThis.utils = {
+  sha256: (data) => createHash("sha256").update(String(data)).digest("hex"),
+};
+
+const GATEWAY = "https://opencode.ai/inference/go";
+const CHAT_URL = `${GATEWAY}/openai/v1/chat/completions`;
+const session = (headers, config, url = CHAT_URL) =>
+  signRequest({config}, {headers, url}).headers["x-opencode-session"];
+const userAgent = (headers, config) =>
+  signRequest({config}, {headers, url: CHAT_URL}).headers["User-Agent"];
 
 const derived = (body, config = {}) => {
   const prepared = prepareRequest({config}, {body, headers: {}});
@@ -11,8 +21,9 @@ const derived = (body, config = {}) => {
 
 test("declares the provider routes over the Go gateway", () => {
   assert.equal(meta.key, "sansenjian_opencode");
-  assert.equal(meta.version, "0.2.0");
+  assert.equal(meta.version, "0.2.2");
   assert.equal(meta.baseUrl, "https://opencode.ai/inference/go");
+  assert.equal(meta.website, "https://github.com/sansenjian/new-api-plugin-opencode");
   assert.deepEqual(meta.models, ["deepseek-v4.1-flash"]);
   assert.deepEqual(
     meta.relay.map((route) => [route.incoming_path, route.upstream_path]),
@@ -24,6 +35,7 @@ test("declares the provider routes over the Go gateway", () => {
     ],
   );
   assert.equal(meta.channelConfig.properties.perConversationSession.default, true);
+  assert.equal(meta.channelConfig.properties.userAgent.default, "new-api-opencode/0.2.2");
 });
 
 test("falls back to the configured session id", () => {
@@ -44,6 +56,23 @@ test("matches session header names case-insensitively", () => {
 
 test("ignores empty session header values", () => {
   assert.equal(session({"x-opencode-session": "", "Session-Id": ""}, {sessionId: "f"}), "f");
+});
+
+test("sends the session header only on inference paths", () => {
+  assert.equal(session({}, {}, `${GATEWAY}/v1/models`), undefined);
+  assert.equal(session({}, {}, `${GATEWAY}/v1/usage`), undefined);
+  assert.equal(session({}, {}, `${GATEWAY}/openai/v1/chat/completions`), "new-api-opencode");
+  assert.equal(session({}, {}, `${GATEWAY}/openai/v1/responses`), "new-api-opencode");
+  assert.equal(session({}, {}, `${GATEWAY}/anthropic/v1/messages`), "new-api-opencode");
+  assert.equal(session({}, {}, `${CHAT_URL}?stream=true`), "new-api-opencode");
+});
+
+test("sends its own User-Agent only when the request carries none", () => {
+  assert.equal(userAgent({}, undefined), "new-api-opencode/0.2.2");
+  assert.equal(userAgent({}, {userAgent: "my-agent/9"}), "my-agent/9");
+  assert.equal(userAgent({}, {userAgent: "   "}), "new-api-opencode/0.2.2");
+  assert.equal(userAgent({"user-agent": "client/1"}, undefined), undefined);
+  assert.equal(userAgent({"User-Agent": "client/2"}, {userAgent: "my-agent/9"}), undefined);
 });
 
 test("derives a session id per conversation from the first user message", () => {
@@ -160,11 +189,45 @@ test("maps the usage meters to balance windows", () => {
     [100, 100, "%"],
     [50, 100, "%"],
   ]);
-  assert.deepEqual(result.windows[1].name, {en: "Weekly", zh: "每周"});
+  assert.deepEqual(result.windows[0].name, {en: "5-hour", zh: "5 小时"});
+  assert.deepEqual(result.windows[1].name, {en: "Weekly (rate limited)", zh: "每周（已限流）"});
   assert.equal(result.windows[2].resetAt, Math.floor(Date.parse("2026-12-01T00:00:00.000Z") / 1000));
+});
+
+test("clamps and rounds the usage percentages", () => {
+  const body = JSON.stringify({
+    usage: {
+      rolling: {status: "ok", percent: 130},
+      weekly: {status: "ok", percent: -5},
+      monthly: {status: "ok", percent: 42.6},
+    },
+  });
+  const result = parseBalance({}, {status: 200, body});
+  assert.deepEqual(result.windows.map((window) => window.used), [100, 0, 43]);
 });
 
 test("reports the upstream failure instead of a balance", () => {
   assert.deepEqual(parseBalance({}, {status: 403, body: ""}), {error: "usage request failed with HTTP 403"});
-  assert.deepEqual(parseBalance({}, {status: 200, body: "not json"}), {error: "usage response is not JSON"});
+  const notJson = parseBalance({}, {status: 200, body: "not json"});
+  assert.match(notJson.error, /usage response is not JSON \(HTTP 200\): not json/);
+});
+
+test("redacts credentials in the failure snippet", () => {
+  const result = parseBalance(
+    {},
+    {status: 200, body: "<html>key oc_sk_secret123 header Bearer abc.def</html>"},
+  );
+  assert.match(result.error, /not JSON/);
+  assert.ok(!result.error.includes("oc_sk_secret123"));
+  assert.ok(!result.error.includes("abc.def"));
+  assert.match(result.error, /\[REDACTED\]/);
+});
+
+test("checks the key shape at channel save time", () => {
+  assert.equal(checkKey({}, "oc_sk_0123456789abcdef"), undefined);
+  assert.ok(checkKey({}, "").error);
+  assert.ok(checkKey({}, "   ").error);
+  assert.ok(checkKey({}, "oc_sk_abc def").error);
+  assert.ok(checkKey({}, "short").error);
+  assert.equal(checkKey({}, 42).error.zh, "API 密钥为空");
 });

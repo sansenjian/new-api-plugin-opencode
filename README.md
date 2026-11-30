@@ -13,10 +13,11 @@ It is not the pay-as-you-go Console (Zen) gateway. The free models published the
 ## Channel setup
 
 - Channel type: Task Plugin (type 61).
-- Bind this plugin (`sansenjian_opencode`) and paste an OpenCode **Go subscription** API key (`oc_sk_...`). Static keys are sent as `Authorization: Bearer`.
+- Bind this plugin (`sansenjian_opencode`) and paste an OpenCode **Go subscription** API key (`oc_sk_...`). Static keys are sent as `Authorization: Bearer`. The key is checked when the channel is saved, so an empty, whitespace-containing or very short key is rejected up front.
 - API address: `https://opencode.ai/inference/go`. Keep this Base URL; the Go gateway is this plugin's target.
+- Optional User-Agent: OpenCode asks clients to identify themselves with their own agent identity rather than a generic SDK or library name, so the plugin sends `new-api-opencode/<version>` when the request carries no User-Agent of its own. A client's own agent header always wins, and the channel setting replaces the default string.
 
-The session header is filled in automatically. By default the plugin derives one session id per conversation from the first user message of a chat, Responses or Messages body, so each conversation gets its own routing and prompt-cache affinity; a request without a user message sends the channel's Fallback session id (`new-api-opencode`), and turning off Session id per conversation sends that id on every request. To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order. A static `x-opencode-session` header override also replaces the derived id.
+The session header is filled in automatically, only on the chat, Responses and Messages paths; the model list and balance requests carry none. By default the plugin derives one session id per conversation from the first user message of a chat, Responses or Messages body, so each conversation gets its own routing and prompt-cache affinity; a request without a user message sends the channel's Fallback session id (`new-api-opencode`), and turning off Session id per conversation sends that id on every request. To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order. A static `x-opencode-session` header override also replaces the derived id.
 
 ## Models and endpoints
 
@@ -37,7 +38,7 @@ The plugin has no price table. The gateway bills chat requests with your normal 
 
 ## Balance
 
-New API's channel balance query calls `GET /v1/usage` with the channel key and shows the three Go meters as balance windows: 5-hour, weekly and monthly, each with the used percentage and its reset time. Go reports percentages rather than a USD amount, so the channel shows no USD balance and zero-balance auto-disable does not apply to it.
+New API's channel balance query calls `GET /v1/usage` with the channel key and shows the three Go meters as balance windows: 5-hour, weekly and monthly, each with the used percentage and its reset time. Go reports percentages rather than a USD amount, so the channel shows no USD balance and zero-balance auto-disable does not apply to it. Percentages are clamped to 0–100 and rounded, a meter that reports `rate-limited` is labeled as such, and a failed query redacts keys and tokens from the error snippet it shows.
 
 ![The channel balance dialog showing the 5-hour, weekly and monthly Go meters](docs/balance.png)
 
@@ -54,7 +55,7 @@ curl https://gateway.example.com/v1/chat/completions \
 
 - Requires a New API build with provider plugin support, v1.0.0-rc.52 or later.
 - Go subscription only: a key without an active Go subscription returns 403 with an entitlement error.
-- Go rejects requests without `x-opencode-session`; keep the fallback session id set. Go also expects coding-agent traffic that identifies itself with its own user agent, and monitors traffic for abuse.
+- Go rejects requests without `x-opencode-session`; keep the fallback session id set. Go also asks clients to identify themselves with their own agent user agent and monitors traffic for abuse.
 - Paid models on Go share one allowance: a 5-hour window capped at 20% and a weekly window capped at 50% of the monthly allowance, resetting Monday 00:00 UTC. Responses carry `opencode.allowance`; over-limit requests return 429 unless Extra Usage falls back to the workspace credits.
 - Free models are limited to the OpenCode client and return 403 from New API; they also have vendor-side daily limits and region restrictions, for example `beam-free` is not available in mainland China.
 - Workspace privacy settings apply to Go. Requests from China are allowed by default, but enabling DeepSeek V4.1 or LongCat requires selecting Global under Settings › Privacy.
