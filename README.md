@@ -31,6 +31,10 @@ The plugin pins no model names, so new upstream models appear after a model refr
 
 The plugin has no price table. The gateway bills chat requests with your normal per-model prices for input and output tokens, using the usage the upstream reports.
 
+## Balance
+
+New API's channel balance query calls `GET /v1/usage` with the channel key and shows the three Go meters as balance windows: 5-hour, weekly and monthly, each with the used percentage and its reset time. Go reports percentages rather than a USD amount, so the channel shows no USD balance and zero-balance auto-disable does not apply to it.
+
 ## Example
 
 ```bash

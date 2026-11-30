@@ -1,12 +1,18 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "0.1.2"
+version: "0.1.3"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [0.1.3]
+
+### Added
+
+- Channel balance support: the plugin queries `GET /v1/usage` and reports the Go 5-hour, weekly and monthly allowance windows as balance windows.
 
 ## [0.1.2]
 

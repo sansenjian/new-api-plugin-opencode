@@ -1,10 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "0.1.2"
+version: "0.1.3"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [0.1.3]
+
+### Added
+
+- 支持渠道余额查询：插件请求 `GET /v1/usage`，把 Go 的 5 小时、每周、每月额度窗口显示为余额窗口。
 
 ## [0.1.2]
 

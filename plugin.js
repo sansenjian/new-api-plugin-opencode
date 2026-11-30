@@ -5,16 +5,22 @@
 const SESSION_HEADERS = ["x-opencode-session", "session-id", "x-conversation-id"];
 const DEFAULT_SESSION_ID = "new-api-opencode";
 
+const USAGE_METERS = [
+  ["rolling", {en: "5-hour", zh: "5 小时"}],
+  ["weekly", {en: "Weekly", zh: "每周"}],
+  ["monthly", {en: "Monthly", zh: "每月"}],
+];
+
 export const meta = {
   apiVersion: 1,
   key: "sansenjian_opencode",
   name: {en: "OpenCode Go", zh: "OpenCode Go"},
   icon: "text",
-  version: "0.1.2",
+  version: "0.1.3",
   author: {name: "sansenjian", url: "https://github.com/sansenjian"},
   description: {
-    en: "Chat completions and model list through OpenCode Go, with the session header Go requires.",
-    zh: "通过 OpenCode Go 提供聊天补全与模型列表，自动补上 Go 端点要求的会话头。",
+    en: "Chat completions and model list through OpenCode Go, with its session header and usage meters.",
+    zh: "通过 OpenCode Go 提供聊天补全与模型列表，自动补上会话头，并把额度窗口显示为渠道余额。",
   },
   baseUrl: "https://opencode.ai/inference/go",
   relay: [
@@ -56,4 +62,41 @@ export function signRequest(ctx, request) {
     : DEFAULT_SESSION_ID;
   const sessionId = forwardedSessionId(request && request.headers) || configured;
   return {headers: {"x-opencode-session": sessionId}};
+}
+
+export function buildBalanceRequest(ctx) {
+  return {method: "GET", path: "/v1/usage"};
+}
+
+export function parseBalance(ctx, response) {
+  const status = response && response.status;
+  if (status !== 200) {
+    return {error: `usage request failed with HTTP ${status}`};
+  }
+  const body = response && typeof response.body === "string" ? response.body : "";
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch (err) {
+    return {error: "usage response is not JSON"};
+  }
+  const usage = payload && payload.usage;
+  if (!usage || typeof usage !== "object") {
+    return {error: "usage response is missing usage"};
+  }
+  const windows = [];
+  for (const [key, name] of USAGE_METERS) {
+    const meter = usage[key];
+    if (!meter || typeof meter !== "object") continue;
+    const percent = Number(meter.percent);
+    if (!Number.isFinite(percent)) continue;
+    const window = {name, used: percent, limit: 100, unit: "%"};
+    const resetAt = Date.parse(meter.resetsAt);
+    if (Number.isFinite(resetAt)) window.resetAt = Math.floor(resetAt / 1000);
+    windows.push(window);
+  }
+  if (windows.length === 0) {
+    return {error: "usage response has no meters"};
+  }
+  return {windows};
 }
