@@ -1,10 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "1.1.0"
+version: "1.1.1"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.1.1]
+
+### Changed
+
+- 开篇明确范围：本插件只对接 OpenCode Go 订阅网关。按量付费的 Console 网关不在预期用法内，其免费模型从 New API 调用返回 HTTP 403。
 
 ## [1.1.0]
 

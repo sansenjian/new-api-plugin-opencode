@@ -10,7 +10,7 @@ export const meta = {
   key: "sansenjian_opencode",
   name: {en: "OpenCode Go", zh: "OpenCode Go"},
   icon: "text",
-  version: "1.1.0",
+  version: "1.1.1",
   author: {name: "sansenjian", url: "https://github.com/sansenjian"},
   description: {
     en: "Chat completions and model list through OpenCode Go, with the session header Go requires.",

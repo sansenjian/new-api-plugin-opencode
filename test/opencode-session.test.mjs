@@ -6,7 +6,7 @@ const session = (headers, config) => signRequest({config}, {headers}).headers["x
 
 test("declares the provider routes over the Go gateway", () => {
   assert.equal(meta.key, "sansenjian_opencode");
-  assert.equal(meta.version, "1.1.0");
+  assert.equal(meta.version, "1.1.1");
   assert.equal(meta.baseUrl, "https://opencode.ai/inference/go");
   assert.deepEqual(
     meta.relay.map((route) => [route.incoming_path, route.upstream_path]),

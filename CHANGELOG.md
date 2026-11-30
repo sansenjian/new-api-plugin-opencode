@@ -1,12 +1,18 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "1.1.0"
+version: "1.1.1"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.1.1]
+
+### Changed
+
+- State the scope up front: this plugin serves the OpenCode Go subscription gateway only. The pay-as-you-go Console gateway is outside its intended use, and its free models return HTTP 403 from New API.
 
 ## [1.1.0]
 

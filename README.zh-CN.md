@@ -5,24 +5,15 @@ locale: zh-CN
 
 **[English](README.md)** | 简体中文
 
-把 OpenCode Go 订阅接入为一个渠道：提供聊天补全和模型列表，并自动补上 Go 要求的 `x-opencode-session` 头。
+本插件把 **OpenCode Go**（OpenCode 的订阅网关）接入为一个 New API 渠道：提供聊天补全和模型列表，并自动补上 Go 要求的 `x-opencode-session` 头。
 
-## 两套网关
-
-OpenCode 有两套独立的网关，本插件默认对接 Go。
-
-| 套餐 | Base URL | 计费 |
-| --- | --- | --- |
-| Go（默认） | `https://opencode.ai/inference/go` | 月度订阅。付费模型共享一份额度：5 小时窗口上限为月额度的 20%，每周窗口上限为 50%。 |
-| 按量付费 | `https://opencode.ai/inference` | 按请求扣 credits。免费模型仅在 OpenCode 客户端内可用，其他客户端返回 HTTP 403。 |
-
-两套网关使用同一种 `oc_sk_...` 密钥和相同的请求路径，切换套餐只需修改渠道 Base URL。
+它不是按量付费的 Console（Zen）网关。那边的免费模型只允许 OpenCode 客户端使用，从 New API 或其他客户端调用会返回 HTTP 403。
 
 ## 渠道设置
 
 - 渠道类型选 Task Plugin（任务插件，type 61）。
-- 绑定本插件（`sansenjian_opencode`），粘贴 OpenCode 控制台里的 API Key（`oc_sk_...`）。静态密钥以 `Authorization: Bearer` 发送。
-- 订阅 Go 时保持 Base URL 为 `https://opencode.ai/inference/go`。
+- 绑定本插件（`sansenjian_opencode`），粘贴 **Go 订阅**对应的 API Key（`oc_sk_...`）。静态密钥以 `Authorization: Bearer` 发送。
+- API 地址为 `https://opencode.ai/inference/go`，保持该 Base URL；Go 网关就是本插件的目标。
 
 会话头会自动填充。默认发送渠道设置里的「兜底会话 ID」（`new-api-opencode`）。如果希望转发客户端自己的会话，请在渠道上开启 header 透传（header 覆盖设为 `{"*": true}`），此时客户端的 `x-opencode-session`、`Session-Id`、`x-conversation-id` 会按该顺序被优先复用。
 
@@ -51,8 +42,12 @@ curl https://gateway.example.com/v1/chat/completions \
 ## 限制
 
 - 需要支持 provider 插件的新版 New API，v1.0.0-rc.52 及以上。
+- 仅适用于 Go 订阅：没有有效 Go 订阅的密钥会返回 403 及授权错误。
 - Go 缺少 `x-opencode-session` 会被拒绝；请保留兜底会话 ID。Go 还要求流量看起来像编码 agent，并以自己的 User-Agent 标识身份，且会监控滥用。
 - Go 的付费模型共享一份额度：5 小时窗口上限为月额度的 20%，每周窗口上限为 50%，每周一 00:00 UTC 重置。响应携带 `opencode.allowance`；超限返回 429，除非开启 Extra Usage 回落到工作区 credits。
-- 未订阅 Go 的密钥会返回 403 及授权错误。
-- 免费模型只能在 OpenCode 客户端内使用，其他客户端返回 403；免费模型另有供应商侧每日限额与地区限制，例如 `beam-free` 在中国大陆不可用。
+- 免费模型只能在 OpenCode 客户端内使用，从 New API 调用返回 403；免费模型另有供应商侧每日限额与地区限制，例如 `beam-free` 在中国大陆不可用。
 - 工作区隐私设置对 Go 生效。来自中国的请求默认允许，但启用 DeepSeek V4.1 或 LongCat 需要在 Settings › Privacy 里选择 Global。
+
+## 范围说明
+
+本插件只对接 Go 网关。如果把渠道 Base URL 改为 `https://opencode.ai/inference`，也能访问按量付费网关，但那不属于本插件的预期用法，且免费模型从 New API 依旧不可用。

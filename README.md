@@ -6,24 +6,15 @@ translations:
 
 **English** | [简体中文](README.zh-CN.md)
 
-Adds an OpenCode Go subscription channel: chat completions and the model list, with the `x-opencode-session` header Go requires.
+This plugin adds **OpenCode Go**, the OpenCode subscription gateway, as a New API channel: chat completions and the model list, with the `x-opencode-session` header Go requires.
 
-## Gateways
-
-OpenCode runs two separate gateways. This plugin defaults to Go.
-
-| Plan | Base URL | Billing |
-| --- | --- | --- |
-| Go (default) | `https://opencode.ai/inference/go` | Monthly subscription. Paid models share one allowance: 5-hour cap 20%, weekly cap 50% of the monthly allowance. |
-| Pay-as-you-go | `https://opencode.ai/inference` | Credits per request. Free models only work inside the OpenCode client; other clients get HTTP 403. |
-
-Both gateways use the same `oc_sk_...` keys and the same request paths, so switching plans only means changing the channel Base URL.
+It is not the pay-as-you-go Console (Zen) gateway. The free models published there are limited to the OpenCode client and return HTTP 403 from New API and other clients.
 
 ## Channel setup
 
 - Channel type: Task Plugin (type 61).
-- Bind this plugin (`sansenjian_opencode`) and paste an OpenCode API key (`oc_sk_...`). Static keys are sent as `Authorization: Bearer`.
-- Keep the Base URL at `https://opencode.ai/inference/go` for a Go subscription.
+- Bind this plugin (`sansenjian_opencode`) and paste an OpenCode **Go subscription** API key (`oc_sk_...`). Static keys are sent as `Authorization: Bearer`.
+- API address: `https://opencode.ai/inference/go`. Keep this Base URL; the Go gateway is this plugin's target.
 
 The session header is filled in automatically. By default the plugin sends the channel's Fallback session id (`new-api-opencode`). To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order.
 
@@ -52,8 +43,12 @@ curl https://gateway.example.com/v1/chat/completions \
 ## Limits
 
 - Requires a New API build with provider plugin support, v1.0.0-rc.52 or later.
+- Go subscription only: a key without an active Go subscription returns 403 with an entitlement error.
 - Go rejects requests without `x-opencode-session`; keep the fallback session id set. Go also expects coding-agent traffic that identifies itself with its own user agent, and monitors traffic for abuse.
 - Paid models on Go share one allowance: a 5-hour window capped at 20% and a weekly window capped at 50% of the monthly allowance, resetting Monday 00:00 UTC. Responses carry `opencode.allowance`; over-limit requests return 429 unless Extra Usage falls back to the workspace credits.
-- A key without an active Go subscription returns 403 with an entitlement error.
-- Free models are limited to the OpenCode client and return 403 from other clients; they also have vendor-side daily limits and region restrictions, for example `beam-free` is not available in mainland China.
+- Free models are limited to the OpenCode client and return 403 from New API; they also have vendor-side daily limits and region restrictions, for example `beam-free` is not available in mainland China.
 - Workspace privacy settings apply to Go. Requests from China are allowed by default, but enabling DeepSeek V4.1 or LongCat requires selecting Global under Settings › Privacy.
+
+## Scope
+
+The plugin relays the Go gateway only. It can also reach the pay-as-you-go gateway if the channel Base URL is changed to `https://opencode.ai/inference`, but that is outside this plugin's intended use and the free models still do not work from New API.
