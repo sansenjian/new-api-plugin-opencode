@@ -3,12 +3,14 @@ locale: zh-CN
 ---
 # OpenCode Zen
 
+**[English](README.md)** | 简体中文
+
 把 OpenCode Zen 接入为一个渠道：提供聊天补全和模型列表，并自动补上 Go 端点要求的 `x-opencode-session` 头。
 
 ## 渠道设置
 
 - 渠道类型选 Task Plugin（任务插件，type 61）。
-- 绑定本插件，粘贴 OpenCode 控制台里的 API Key（`oc_sk_...`）。静态密钥以 `Authorization: Bearer` 发送。
+- 绑定本插件（`sansenjian_opencode`），粘贴 OpenCode 控制台里的 API Key（`oc_sk_...`）。静态密钥以 `Authorization: Bearer` 发送。
 - 默认 API 地址是 `https://opencode.ai/zen/go`，即 Go 订阅池。使用免费池时，把渠道 Base URL 改为 `https://opencode.ai/zen/v1`。
 
 会话头会自动填充。默认发送渠道设置里的「兜底会话 ID」（`new-api-opencode`）。如果希望转发客户端自己的会话，请在渠道上开启 header 透传（header 覆盖设为 `{"*": true}`），此时客户端的 `x-opencode-session`、`Session-Id`、`x-conversation-id` 会按该顺序被优先复用。

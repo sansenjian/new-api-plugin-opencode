@@ -8,7 +8,7 @@ const DEFAULT_SESSION_ID = "new-api-opencode";
 
 export const meta = {
   apiVersion: 1,
-  key: "opencode",
+  key: "sansenjian_opencode",
   name: {en: "OpenCode Zen", zh: "OpenCode Zen"},
   icon: "text",
   version: "1.0.0",

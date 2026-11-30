@@ -4,12 +4,14 @@ translations:
 ---
 # OpenCode Zen
 
+**English** | [简体中文](README.zh-CN.md)
+
 Adds OpenCode Zen as a provider channel: chat completions and the model list, with the `x-opencode-session` header its Go endpoint requires.
 
 ## Channel setup
 
 - Channel type: Task Plugin (type 61).
-- Bind this plugin and paste an OpenCode Zen API key (`oc_sk_...`) from the OpenCode console. Static keys are sent as `Authorization: Bearer`.
+- Bind this plugin (`sansenjian_opencode`) and paste an OpenCode Zen API key (`oc_sk_...`) from the OpenCode console. Static keys are sent as `Authorization: Bearer`.
 - Default API address: `https://opencode.ai/zen/go`, the Go subscription pool. For the free pool, set the channel Base URL to `https://opencode.ai/zen/v1`.
 
 The session header is filled in automatically. By default the plugin sends the channel's Fallback session id (`new-api-opencode`). To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order.
