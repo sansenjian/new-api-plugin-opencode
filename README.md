@@ -6,7 +6,7 @@ translations:
 
 **English** | [简体中文](README.zh-CN.md)
 
-This plugin adds **OpenCode Go**, the OpenCode subscription gateway, as a New API channel: chat completions and the model list, with the `x-opencode-session` header Go requires.
+This plugin adds **OpenCode Go**, the OpenCode subscription gateway, as a New API channel: chat completions, Responses, Messages and the model list, with the `x-opencode-session` header Go requires.
 
 It is not the pay-as-you-go Console (Zen) gateway. The free models published there are limited to the OpenCode client and return HTTP 403 from New API and other clients.
 
@@ -16,16 +16,20 @@ It is not the pay-as-you-go Console (Zen) gateway. The free models published the
 - Bind this plugin (`sansenjian_opencode`) and paste an OpenCode **Go subscription** API key (`oc_sk_...`). Static keys are sent as `Authorization: Bearer`.
 - API address: `https://opencode.ai/inference/go`. Keep this Base URL; the Go gateway is this plugin's target.
 
-The session header is filled in automatically. By default the plugin sends the channel's Fallback session id (`new-api-opencode`). To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order.
+The session header is filled in automatically. By default the plugin derives one session id per conversation from the first user message of a chat, Responses or Messages body, so each conversation gets its own routing and prompt-cache affinity; a request without a user message sends the channel's Fallback session id (`new-api-opencode`), and turning off Session id per conversation sends that id on every request. To forward the client's own session instead, turn on header passthrough for the channel (header override `{"*": true}`); a client's `x-opencode-session`, `Session-Id` or `x-conversation-id` header is then reused, checked in that order. A static `x-opencode-session` header override also replaces the derived id.
 
 ## Models and endpoints
 
 | Endpoint | Upstream | Notes |
 | --- | --- | --- |
 | `POST /v1/chat/completions` | `POST /openai/v1/chat/completions` | OpenAI-compatible chat completions. |
+| `POST /v1/responses` | `POST /openai/v1/responses` | OpenAI Responses, native upstream. Also serves the channel's Responses WebSocket setting. |
+| `POST /v1/messages` | `POST /anthropic/v1/messages` | Anthropic Messages, native upstream. The channel key goes as `Authorization: Bearer`, and the host sets `anthropic-version`. |
 | `GET /v1/models` | `GET /v1/models` | The upstream model list, also used to fill the channel's models. |
 
-The plugin pins no model names, so new upstream models appear after a model refresh. The Go pool includes open coding models such as `deepseek-v4.1-flash`, Kimi K3, GLM 5.3, Qwen3.8 and MiniMax M3, plus some Claude, GPT and Gemini models.
+Every text model works through all three APIs; the gateway translates a request sent in a model's non-native format.
+
+The plugin seeds `deepseek-v4.1-flash` when a channel picks it, so new upstream models appear after a model refresh. The Go pool includes open coding models such as `deepseek-v4.1-flash`, Kimi K3, GLM 5.3, Qwen3.8 and MiniMax M3, plus some Claude, GPT and Gemini models.
 
 ## Billing
 
@@ -34,6 +38,8 @@ The plugin has no price table. The gateway bills chat requests with your normal 
 ## Balance
 
 New API's channel balance query calls `GET /v1/usage` with the channel key and shows the three Go meters as balance windows: 5-hour, weekly and monthly, each with the used percentage and its reset time. Go reports percentages rather than a USD amount, so the channel shows no USD balance and zero-balance auto-disable does not apply to it.
+
+![The channel balance dialog showing the 5-hour, weekly and monthly Go meters](docs/balance.png)
 
 ## Example
 
