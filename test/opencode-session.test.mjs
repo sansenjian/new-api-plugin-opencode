@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { meta, signRequest, prepareRequest, buildBalanceRequest, parseBalance, checkKey } from "../plugin.js";
+import { meta, signRequest, prepareRequest, buildBalanceRequest, parseBalance, scheduled, checkKey } from "../plugin.js";
 
 globalThis.utils = {
   sha256: (data) => createHash("sha256").update(String(data)).digest("hex"),
@@ -19,9 +19,33 @@ const derived = (body, config = {}) => {
   return prepared && prepared.effects[0].set["x-opencode-session"];
 };
 
+const secondsFromNow = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+const meter = (percent, resetIn, status = "ok") => ({status, percent, resetsAt: secondsFromNow(resetIn)});
+const usage = (rolling, weekly, monthly) => ({usage: {rolling, weekly, monthly}});
+const schedule = (response, ctx = {}) => {
+  const requests = [];
+  const previousFetch = globalThis.utils.fetch;
+  globalThis.utils.fetch = (request) => {
+    requests.push(request);
+    return response;
+  };
+  try {
+    const result = scheduled({
+      baseUrl: GATEWAY,
+      apiKey: "oc_sk_test",
+      config: {},
+      keyStatus: "enabled",
+      ...ctx,
+    });
+    return {result, requests};
+  } finally {
+    globalThis.utils.fetch = previousFetch;
+  }
+};
+
 test("declares the provider routes over the Go gateway", () => {
   assert.equal(meta.key, "sansenjian_opencode");
-  assert.equal(meta.version, "0.2.2");
+  assert.equal(meta.version, "0.2.3");
   assert.equal(meta.baseUrl, "https://opencode.ai/inference/go");
   assert.equal(meta.website, "https://github.com/sansenjian/new-api-plugin-opencode");
   assert.deepEqual(meta.models, ["deepseek-v4.1-flash"]);
@@ -35,7 +59,8 @@ test("declares the provider routes over the Go gateway", () => {
     ],
   );
   assert.equal(meta.channelConfig.properties.perConversationSession.default, true);
-  assert.equal(meta.channelConfig.properties.userAgent.default, "new-api-opencode/0.2.2");
+  assert.equal(meta.channelConfig.properties.autoDisableOnLimit.default, true);
+  assert.equal(meta.channelConfig.properties.userAgent.default, "new-api-opencode/0.2.3");
 });
 
 test("falls back to the configured session id", () => {
@@ -68,9 +93,9 @@ test("sends the session header only on inference paths", () => {
 });
 
 test("sends its own User-Agent only when the request carries none", () => {
-  assert.equal(userAgent({}, undefined), "new-api-opencode/0.2.2");
+  assert.equal(userAgent({}, undefined), "new-api-opencode/0.2.3");
   assert.equal(userAgent({}, {userAgent: "my-agent/9"}), "my-agent/9");
-  assert.equal(userAgent({}, {userAgent: "   "}), "new-api-opencode/0.2.2");
+  assert.equal(userAgent({}, {userAgent: "   "}), "new-api-opencode/0.2.3");
   assert.equal(userAgent({"user-agent": "client/1"}, undefined), undefined);
   assert.equal(userAgent({"User-Agent": "client/2"}, {userAgent: "my-agent/9"}), undefined);
 });
@@ -230,4 +255,143 @@ test("checks the key shape at channel save time", () => {
   assert.ok(checkKey({}, "oc_sk_abc def").error);
   assert.ok(checkKey({}, "short").error);
   assert.equal(checkKey({}, 42).error.zh, "API 密钥为空");
+});
+
+test("scheduled disables the key when the 5-hour window is rate limited", () => {
+  const body = usage(
+    meter(100, 300, "rate-limited"),
+    meter(20, 3 * 86400),
+    meter(50, 30 * 86400),
+  );
+  const {result, requests} = schedule({status: 200, body});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, `${GATEWAY}/v1/usage`);
+  assert.equal(requests[0].headers.Authorization, "Bearer oc_sk_test");
+  assert.equal(result.keyStatus, "auto_disabled");
+  assert.ok(result.notify.en.includes("5-hour exhausted"));
+  assert.ok(result.notify.en.includes("Weekly 80% left"));
+  assert.ok(result.notify.zh.includes("5 小时已用尽"));
+  assert.ok(result.notify.zh.includes("每周剩 80%"));
+  assert.ok(result.next >= 60 && result.next <= 310);
+});
+
+test("scheduled disables when the weekly or monthly window reaches 100 percent", () => {
+  const body = usage(
+    meter(40, 3600),
+    meter(100, 5 * 86400),
+    meter(10, 20 * 86400),
+  );
+  const {result} = schedule({status: 200, body});
+  assert.equal(result.keyStatus, "auto_disabled");
+  assert.match(result.notify.en, /Weekly exhausted/);
+  assert.ok(result.notify.en.includes("5-hour 60% left"));
+  assert.equal(result.next, 86400);
+});
+
+test("scheduled leaves an enabled key enabled and checks again later", () => {
+  const body = JSON.stringify(usage(
+    meter(10, 3600),
+    meter(20, 86400),
+    meter(30, 30 * 86400),
+  ));
+  const {result} = schedule({status: 200, body});
+  assert.equal(result.keyStatus, undefined);
+  assert.equal(result.notify, undefined);
+  assert.equal(result.next, 300);
+});
+
+test("scheduled restores an automatically disabled key when no window is exhausted", () => {
+  const body = usage(
+    meter(0, 3600),
+    meter(20, 86400),
+    meter(30, 30 * 86400),
+  );
+  const {result} = schedule({status: 200, body}, {keyStatus: "auto_disabled"});
+  assert.equal(result.keyStatus, "enabled");
+  assert.ok(result.notify);
+  assert.equal(result.next, 300);
+});
+
+test("scheduled keeps an automatically disabled key disabled while a window is still exhausted", () => {
+  const body = usage(
+    meter(100, 600, "rate-limited"),
+    meter(20, 86400),
+    meter(30, 30 * 86400),
+  );
+  const {result} = schedule({status: 200, body}, {keyStatus: "auto_disabled"});
+  assert.equal(result.keyStatus, undefined);
+  assert.equal(result.notify, undefined);
+  assert.ok(result.next >= 60 && result.next <= 610);
+});
+
+test("scheduled waits for the earliest exhausted window reset", () => {
+  const body = usage(
+    meter(100, 120, "rate-limited"),
+    meter(100, 4 * 86400),
+    meter(10, 20 * 86400),
+  );
+  const {result} = schedule({status: 200, body});
+  assert.ok(result.next >= 60 && result.next <= 130);
+});
+
+test("scheduled polls normally when the reset time has passed", () => {
+  const body = usage(
+    meter(100, -600, "rate-limited"),
+    meter(20, 3 * 86400),
+    meter(30, 30 * 86400),
+  );
+  const {result} = schedule({status: 200, body});
+  assert.equal(result.next, 300);
+});
+
+test("scheduled does not fetch or disable when the setting is off", () => {
+  const body = usage(
+    meter(100, 300, "rate-limited"),
+    meter(20, 3 * 86400),
+    meter(50, 30 * 86400),
+  );
+  const {result, requests} = schedule({status: 200, body}, {config: {autoDisableOnLimit: false}});
+  assert.equal(requests.length, 0);
+  assert.equal(result.keyStatus, undefined);
+  assert.equal(result.next, 3600);
+});
+
+test("scheduled restores a key after the setting is turned off", () => {
+  const {result, requests} = schedule(
+    {status: 200, body: usage(meter(10, 3600), meter(20, 86400), meter(30, 30 * 86400))},
+    {config: {autoDisableOnLimit: false}, keyStatus: "auto_disabled"},
+  );
+  assert.equal(requests.length, 0);
+  assert.equal(result.keyStatus, "enabled");
+  assert.ok(result.notify);
+});
+
+test("scheduled throws on a failed usage query instead of changing the key", () => {
+  let failed = null;
+  try {
+    schedule({status: 503, body: ""});
+  } catch (err) {
+    failed = err;
+  }
+  assert.ok(failed);
+  assert.match(String(failed.message), /usage request failed with HTTP 503/);
+  let empty = null;
+  try {
+    schedule({status: 200, body: {usage: {}}});
+  } catch (err) {
+    empty = err;
+  }
+  assert.ok(empty);
+  assert.match(String(empty.message), /usage response has no meters/);
+});
+
+test("scheduled throws when the channel key is missing", () => {
+  let failed = null;
+  try {
+    schedule({status: 200, body: usage(meter(10, 3600), meter(20, 86400), meter(30, 30 * 86400))}, {apiKey: ""});
+  } catch (err) {
+    failed = err;
+  }
+  assert.ok(failed);
+  assert.match(String(failed.message), /API key is missing/);
 });

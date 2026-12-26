@@ -40,6 +40,8 @@ The plugin has no price table. The gateway bills chat requests with your normal 
 
 New API's channel balance query calls `GET /v1/usage` with the channel key and shows the three Go meters as balance windows: 5-hour, weekly and monthly, each with the used percentage and its reset time. Go reports percentages rather than a USD amount, so the channel shows no USD balance and zero-balance auto-disable does not apply to it. Percentages are clamped to 0–100 and rounded, a meter that reports `rate-limited` is labeled as such, and a failed query redacts keys and tokens from the error snippet it shows.
 
+The plugin also exports New API's `scheduled` maintenance hook (v1.0.0-rc.53 or later). While the channel and key are enabled, it queries `GET /v1/usage` every 5 minutes. When the 5-hour, weekly or monthly meter reports `rate-limited` or 100% used, the hook marks the key as automatically disabled; the localized disable reason names the exhausted windows and the remaining weekly/monthly percentages, and the next check is scheduled at the earliest exhausted window's reset time (clamped to 24 hours by the host). Once no meter is exhausted, the hook restores an automatically disabled key and returns to the 5-minute check. A failed query or malformed usage body throws, so the host retries in 15 minutes without changing the key status. The channel setting **Disable when a usage window is exhausted** (on by default) turns this off; when off, the hook makes no request and restores a key this plugin had automatically disabled. Channel automatic disabling must also be on for the host to apply the key status.
+
 ![The channel balance dialog showing the 5-hour, weekly and monthly Go meters](docs/balance.png)
 
 ## Example
@@ -53,7 +55,7 @@ curl https://gateway.example.com/v1/chat/completions \
 
 ## Limits
 
-- Requires a New API build with provider plugin support, v1.0.0-rc.52 or later.
+- Requires a New API build with provider plugin support, v1.0.0-rc.52 or later; the scheduled quota auto-disable hook needs v1.0.0-rc.53 or later.
 - Go subscription only: a key without an active Go subscription returns 403 with an entitlement error.
 - Go rejects requests without `x-opencode-session`; keep the fallback session id set. Go also asks clients to identify themselves with their own agent user agent and monitors traffic for abuse.
 - Paid models on Go share one allowance: a 5-hour window capped at 20% and a weekly window capped at 50% of the monthly allowance, resetting Monday 00:00 UTC. Responses carry `opencode.allowance`; over-limit requests return 429 unless Extra Usage falls back to the workspace credits.

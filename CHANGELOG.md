@@ -1,12 +1,24 @@
 ---
 changelogVersion: 1
 plugin: "sansenjian_opencode"
-version: "0.2.2"
+version: "0.2.3"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [0.2.3]
+
+### Added
+
+- Scheduled quota auto-disable. The plugin's `scheduled` hook queries `GET /v1/usage` every 5 minutes and marks the key automatically disabled when the 5-hour, weekly or monthly Go meter reports `rate-limited` or 100% used, with a localized disable reason naming the exhausted windows and remaining allowance. It schedules the next check at the earliest exhausted window's reset time and restores the key once no window is exhausted. Query failures throw, so the host retries in 15 minutes without changing the key status.
+- The `Disable when a usage window is exhausted` channel setting, on by default. Turn it off to skip scheduled usage queries and restore a key the plugin had automatically disabled. The host must also have automatic disabling on and a v1.0.0-rc.53 build with the `scheduled` hook.
+
+### Changed
+
+- The default `User-Agent` is now `new-api-opencode/0.2.3`.
+- The usage response parser also accepts a body already parsed from JSON by the host `utils.fetch`, so the balance and scheduled hooks share it.
 
 ## [0.2.2]
 
